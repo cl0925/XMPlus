@@ -53,6 +53,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/branding/xmplus.png
+    - assets/icons/LICENSE.lucide
     - windows/runner/resources/app_icon.ico
     - LICENSE
     - NOTICE
