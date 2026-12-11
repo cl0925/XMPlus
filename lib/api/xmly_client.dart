@@ -14,6 +14,7 @@ import '../services/app_log.dart';
 import '../services/network_retry.dart';
 import '../services/http_log_attempt.dart';
 import 'xmly_crypto.dart';
+import '../services/playback_pool.dart';
 
 class XmlyClient {
   static final Map<String, _BalanceChanges> _balanceChanges = {};
@@ -451,6 +452,7 @@ class XmlyClient {
     bool account = true,
     bool signed = false,
     bool form = false,
+    Credentials? authOverride,
   }) {
     AppLog.instance.trace("lib/api/xmly_client.dart::XmlyClient.request");
     if (AppLog.instance.level == AppLogLevel.debug) {
@@ -504,8 +506,9 @@ class XmlyClient {
           '签名请求地址不受支持',
           definitive: true,
         );
-      final authenticated = account && credentials != null;
-      if (authenticated) _requireAccount();
+      final auth = authOverride ?? credentials;
+      final authenticated = account && auth != null;
+      if (authenticated && authOverride == null) _requireAccount();
       if (signed && !authenticated)
         throw const XmlyException(
           'login_required',
@@ -559,6 +562,7 @@ class XmlyClient {
             form,
             cancel,
             diagnostic,
+            auth,
           );
           final attempt = readOnly
               ? _readAttempt(action, cancel, policy)
@@ -657,6 +661,7 @@ class XmlyClient {
     bool form,
     CancelToken cancel,
     HttpLogAttempt diagnostic,
+    Credentials? auth,
   ) async {
     AppLog.instance.trace("lib/api/xmly_client.dart::XmlyClient._attempt");
 
@@ -665,20 +670,23 @@ class XmlyClient {
       'response_too_large',
       '响应超过 ${responseLimit ~/ (1024 * 1024)} MiB 上限',
     );
+    final effective = auth ?? credentials;
     final headers = <String, String>{
       'Accept': origin == collector ? '*/*' : 'application/json',
       if (origin == collector || _albumOverviewEndpoint(method, origin, path))
         'User-Agent': 'ting_3.4.10.3(Android,30)',
-      if (authenticated) 'Cookie': credentials!.cookie,
+      if (authenticated && effective != null)
+        'Cookie':
+            PlaybackPool.instance.cookieFor(effective) ?? effective.cookie,
       if (authenticated && origin == searchOrigin) ...{
         'Origin': searchOrigin,
         'Referer': '$searchOrigin/',
       },
-      if (signed)
+      if (signed && effective != null)
         'x-tk': XmlyCrypto.freshTicket(
-          credentials!,
+          effective,
           attributes: _playpageEndpoint(method, origin, path)
-              ? 'b=lite&s=play&u=${credentials!.uid}'
+              ? 'b=lite&s=play&u=${effective.uid}'
               : null,
         ),
     };
@@ -1548,7 +1556,8 @@ class XmlyClient {
   Future<Map<String, dynamic>> _info(String number, [Quota? reward]) async {
     AppLog.instance.trace("lib/api/xmly_client.dart::XmlyClient._info");
 
-    if (accountAvailable) {
+    final pool = PlaybackPool.instance.credentials;
+    if (accountAvailable || pool != null) {
       final params = <String, dynamic>{'device': 'android', 'trackId': number};
       if (reward != null)
         params.addAll({
@@ -1564,8 +1573,10 @@ class XmlyClient {
           '/fmobile-track/fmobile/track/v2/baseInfo',
           data: {'data': XmlyCrypto.encrypt(params, XmlyCrypto.playKey)},
           signed: true,
+          authOverride: pool,
         );
       } on XmlyException catch (error) {
+        unawaited(PlaybackPool.instance.refresh(force: true));
         if (error.code != 'login_expired' || reward != null) rethrow;
         return request(
           'GET',
@@ -2453,7 +2464,7 @@ class XmlyClient {
 
     add('mp3_64', info['playUrl64']);
     add('mp3_32', info['playUrl32']);
-    if (credentials != null) {
+    if (credentials != null || PlaybackPool.instance.available) {
       Object? urls = info['playUrlList'];
       if (urls is String) {
         try {
@@ -2479,20 +2490,22 @@ class XmlyClient {
         }
       }
     }
+    final payPool = PlaybackPool.instance.credentials;
     if (candidates.isEmpty &&
-        accountAvailable &&
+        (accountAvailable || payPool != null) &&
         (info['isPaid'] ?? info['is_paid']) != false) {
       final metadata = await request(
         'GET',
         paidOrigin,
         '/mobile/track/pay/$number/ts-${DateTime.now().millisecondsSinceEpoch}',
         query: {'device': 'android'},
+        authOverride: payPool,
       );
       final paid = paidAudio(
         metadata,
         trackId: number,
         albumId: track.albumId,
-        uid: _requireAccount().uid,
+        uid: payPool?.uid ?? _requireAccount().uid,
       );
       candidates[paid.quality] = paid.uri;
     }
