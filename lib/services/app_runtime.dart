@@ -25,6 +25,7 @@ import 'media_pipeline.dart';
 import 'player_service.dart';
 import 'system_media_service.dart';
 import 'app_log.dart';
+import 'playback_pool.dart';
 import 'file_paths.dart';
 
 class AppRuntime extends ChangeNotifier {
@@ -33,6 +34,16 @@ class AppRuntime extends ChangeNotifier {
 
     anonymous = XmlyClient(
       urlCacheDirectory: p.join(storage.directory, 'audio-url-cache'),
+    );
+    final poolConfig = (storage.state['settings'] as Map?)?['playbackPool'];
+    final poolEndpoint = poolConfig is Map ? poolConfig['endpoint'] : null;
+    final poolEnabled = poolConfig is Map ? poolConfig['enabled'] : null;
+    unawaited(
+      PlaybackPool.instance.start(
+        cacheDirectory: storage.directory,
+        endpoint: poolEndpoint is String ? poolEndpoint : null,
+        enabled: poolEnabled is bool ? poolEnabled : null,
+      ),
     );
     albumCache = AlbumCache(p.join(storage.directory, 'album-cache'));
     accounts = AccountService(
