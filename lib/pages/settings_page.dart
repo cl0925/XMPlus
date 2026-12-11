@@ -21,6 +21,7 @@ import 'download_settings_page.dart';
 import 'developer_settings_page.dart';
 import 'media_settings_page.dart';
 import 'playback_settings_page.dart';
+import 'playback_pool_page.dart';
 import 'theme_color_editor.dart';
 import 'window_close_preferences.dart';
 
@@ -33,6 +34,7 @@ enum _SettingsSection {
   appearance,
   backup,
   developer,
+  playbackPool,
   about,
 }
 
@@ -97,6 +99,11 @@ class _SettingsPageState extends State<SettingsPage> {
       icon: Icons.developer_mode_outlined,
       section: _SettingsSection.developer,
     ),
+    (
+      title: '会员播放池',
+      icon: Icons.vpn_key_outlined,
+      section: _SettingsSection.playbackPool,
+    ),
     (title: '关于', icon: Icons.info_outline, section: _SettingsSection.about),
   ];
 
@@ -130,6 +137,9 @@ class _SettingsPageState extends State<SettingsPage> {
         runtime: widget.runtime,
       ),
       _SettingsSection.developer => DeveloperSettingsPage(
+        runtime: widget.runtime,
+      ),
+      _SettingsSection.playbackPool => PlaybackPoolPage(
         runtime: widget.runtime,
       ),
       _SettingsSection.about => _AboutSettings(updates: widget.updates),
